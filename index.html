@@ -267,6 +267,7 @@
         ];
 
         const STORAGE_KEY = "blind_ranking_1_10_embed_all_v2";
+        const PLAYLIST_PLACEHOLDER_URL = "https://open.spotify.com/playlist/2fvrXag9crt9dCT0QGNfMZ?si=09f9be35a3b74bc1";
 
         // Spielzustand
         let poolSongs = [];
@@ -274,6 +275,7 @@
         let rankedSlots = Array(10).fill(null);
         let currentSong = null;
         let currentSongCoverUrl = "";
+        let playlistPlaceholderCoverUrl = "";
         let isChallengeActive = false;
         let mediaRequestId = 0;
 
@@ -350,41 +352,63 @@
                 const pathMatch = parsed.pathname.match(/\/track\/([A-Za-z0-9]+)/);
                 if (pathMatch) return pathMatch[1];
             } catch (err) {
-                const fallbackMatch = trimmed.match(/open\.spotify\.com\/(?:intl-[a-z]{2}\/)?track\/([A-Za-z0-9]+)/i);
-                if (fallbackMatch) return fallbackMatch[1];
+                console.warn("Ungültiger Spotify-Link:", err);
             }
-
             return null;
         }
 
-        /** Lädt automatisch den Spotify Embed Player, wenn eine Track-ID vorhanden ist */
-        function showSpotifyTrackEmbed(trackId, statusText) {
+        /** Zeigt den Spotify Embed Player für die angegebene Track-ID an */
+        function showSpotifyTrackEmbed(trackId) {
             if (!trackId) {
-                spotifyEmbedFrame.src = "";
-                spotifyEmbedWrapper.classList.add("hidden");
-                return false;
+                hideSpotifyEmbed();
+                return;
             }
-
-            // theme=0 nutzt das dunkle Design passend zur App
-            spotifyEmbedFrame.src = `https://open.spotify.com/embed/track/${encodeURIComponent(trackId)}?utm_source=generator&theme=0`;
+            spotifyEmbedFrame.src = `https://open.spotify.com/embed/track/${trackId}?utm_source=generator&theme=0`;
+            spotifyEmbedHint.textContent = "Spotify-Vorschau geladen — falls kein Ton startet, im Player auf Play klicken.";
             spotifyEmbedWrapper.classList.remove("hidden");
-            spotifyEmbedHint.textContent = statusText || "Spotify-Vorschau geladen — ggf. im Player auf Play drücken (Browser-Autoplay-Schutz).";
-            return true;
         }
 
-        /** Blendet den Spotify Embed Player aus und entlädt das Iframe */
+        /** Blendet den Spotify Embed Player aus und setzt dessen Frame zurück */
         function hideSpotifyEmbed() {
             spotifyEmbedFrame.src = "";
             spotifyEmbedWrapper.classList.add("hidden");
         }
 
-        /** Setzt das Cover auf den Fallback zurück */
+        /** Setzt das Cover auf den Playlist-Platzhalter (falls geladen) oder das SVG-Icon zurück */
         function resetCover() {
             albumCover.classList.add("hidden", "opacity-0");
             albumCover.removeAttribute("width");
             albumCover.removeAttribute("height");
             albumCover.src = "";
             coverFallback.classList.remove("hidden");
+
+            if (playlistPlaceholderCoverUrl) {
+                const placeholderId = mediaRequestId;
+                albumCover.onload = () => {
+                    if (placeholderId !== mediaRequestId || isChallengeActive || currentSong) return;
+                    albumCover.width = albumCover.parentElement.clientWidth;
+                    albumCover.height = albumCover.parentElement.clientHeight;
+                    coverFallback.classList.add("hidden");
+                    albumCover.classList.remove("hidden");
+                    requestAnimationFrame(() => albumCover.classList.remove("opacity-0"));
+                };
+                albumCover.onerror = () => {
+                    albumCover.classList.add("hidden", "opacity-0");
+                    albumCover.src = "";
+                    coverFallback.classList.remove("hidden");
+                };
+                albumCover.src = playlistPlaceholderCoverUrl;
+            }
+        }
+
+        /** Lädt das Playlist-Cover einmalig als Platzhalter für Start- und Endzustand */
+        async function loadPlaylistPlaceholderCover() {
+            const coverUrl = await fetchSpotifyCover(PLAYLIST_PLACEHOLDER_URL, mediaRequestId);
+            if (!coverUrl) return;
+            playlistPlaceholderCoverUrl = coverUrl;
+            if (!isChallengeActive && !currentSong) {
+                resetCover();
+            }
         }
 
         /** Wendet eine gefundene Cover-URL exakt passend auf den Cover-Platzhalter an */
@@ -846,6 +870,7 @@
         // Startzustand initialisieren
         loadPool();
         renderRankingSlots();
+        loadPlaylistPlaceholderCover();
     </script>
 </body>
 </html>
